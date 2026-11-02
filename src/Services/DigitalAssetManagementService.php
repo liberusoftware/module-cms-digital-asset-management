@@ -4,29 +4,23 @@ declare(strict_types=1);
 
 namespace Liberu\Cms\DigitalAssetManagement\Services;
 
-use Illuminate\Pagination\LengthAwarePaginator;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Validation\ValidationException;
 use Liberu\Cms\DigitalAssetManagement\Models\DigitalAsset;
 
 final readonly class DigitalAssetManagementService
 {
-    /** @return LengthAwarePaginator<int, DigitalAsset> */
     public function assets(?int $teamId, ?string $status = null, int $perPage = 25): LengthAwarePaginator
     {
-        $configuredMax = config('digital-asset-management.pagination.max', 100);
-        $maxPerPage = is_int($configuredMax) ? $configuredMax : 100;
-
-        return DigitalAsset::query()->where('team_id', $teamId)->when($status !== null, fn ($q) => $q->where('status', $status))->latest()->paginate(max(1, min($perPage, $maxPerPage)));
+        return DigitalAsset::query()->where('team_id', $teamId)->when($status !== null, fn ($q) => $q->where('status', $status))->latest()->paginate(max(1, min($perPage, (int) config('digital-asset-management.pagination.max', 100))));
     }
 
-    /** @param array<string, mixed> $data */
     public function register(array $data, ?int $teamId = null): DigitalAsset
     {
         if (blank($data['name'] ?? null) || blank($data['asset_type'] ?? null) || blank($data['storage_key'] ?? null)) {
             throw ValidationException::withMessages(['asset' => 'Name, type, and storage key are required.']);
         }
-        $expiresAt = $data['expires_at'] ?? null;
-        if (is_string($expiresAt) && now()->isAfter($expiresAt)) {
+        if (($data['expires_at'] ?? null) !== null && now()->isAfter($data['expires_at'])) {
             throw ValidationException::withMessages(['expires_at' => 'The asset expiry must be in the future.']);
         }
 
@@ -37,7 +31,7 @@ final readonly class DigitalAssetManagementService
     {
         $asset->update(['approved' => true, 'approved_at' => now(), 'status' => 'approved']);
 
-        return $asset->fresh() ?? $asset;
+        return $asset->fresh();
     }
 
     public function addRendition(DigitalAsset $asset, string $name, string $storageKey): DigitalAsset
@@ -45,13 +39,11 @@ final readonly class DigitalAssetManagementService
         if ($name === '' || $storageKey === '') {
             throw ValidationException::withMessages(['rendition' => 'A rendition name and storage key are required.']);
         }
-        $renditions = is_array($asset->renditions) ? $asset->renditions : [];
-        $asset->update(['renditions' => [...$renditions, $name => $storageKey]]);
+        $asset->update(['renditions' => [...($asset->renditions ?? []), $name => $storageKey]]);
 
-        return $asset->fresh() ?? $asset;
+        return $asset->fresh();
     }
 
-    /** @param array<string, mixed> $channels */
     public function distribute(DigitalAsset $asset, array $channels): DigitalAsset
     {
         if ($channels === []) {
@@ -59,6 +51,6 @@ final readonly class DigitalAssetManagementService
         }
         $asset->update(['distribution' => $channels, 'status' => 'distributed']);
 
-        return $asset->fresh() ?? $asset;
+        return $asset->fresh();
     }
 }
